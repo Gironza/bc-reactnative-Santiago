@@ -1,47 +1,85 @@
-// src/services/authService.ts
-// Llamadas a dummyjson que NO llevan token (login, registro, refresh).
-// Usan axios directo, no una instancia con interceptores:
-//  - login/registro: todavía no hay token
-//  - refresh: si pasara por el interceptor 401 podría entrar en un loop infinito
-import axios from 'axios';
+// src/services/authApi.ts
+// Instancia Axios para las rutas PROTEGIDAS de dummyjson (ej. /auth/me).
+// El catálogo sigue usando src/services/api.ts (MockAPI), que no lleva token.
+import axios, { isAxiosError } from 'axios';
+import type { InternalAxiosRequestConfig } from 'axios';
 
-import type {
-  AuthTokens,
-  LoginCredentials,
-  LoginResponse,
-  RegisterData,
-  RegisterResponse,
-} from '../types';
+import { AUTH_BASE_URL } from './authService';
+import { getAccessToken } from './tokenService';
 
-export const AUTH_BASE_URL = 'https://dummyjson.com';
+export const authApi = axios.create({
+  baseURL: AUTH_BASE_URL,
+  timeout: 10_000,
+  headers: { 'Content-Type': 'application/json' },
+});
 
-// Duración del access token en minutos (dummyjson lo permite configurar)
-const TOKEN_EXPIRES_MINS = 30;
+// ─── Enchufe para el refresh ───────────────────────────────
+// El store registra aquí su acción refreshTokens (paso 4).
+// Debe devolver el nuevo accessToken, o null si no se pudo renovar
+// (en ese caso el propio store ya hizo logout).
+type RefreshHandler = () => Promise<string | null>;
 
-export async function login(credentials: LoginCredentials): Promise<LoginResponse> {
-  const { data } = await axios.post<LoginResponse>(`${AUTH_BASE_URL}/auth/login`, {
-    username: credentials.username,
-    password: credentials.password,
-    expiresInMins: TOKEN_EXPIRES_MINS,
-  });
-  return data;
+let refreshHandler: RefreshHandler | null = null;
+
+export function setRefreshHandler(handler: RefreshHandler): void {
+  refreshHandler = handler;
 }
 
-// Registro de prueba: dummyjson simula la creación pero NO guarda el usuario,
-// así que después hay que iniciar sesión con un usuario de prueba (emilys).
-export async function register(payload: RegisterData): Promise<RegisterResponse> {
-  const { data } = await axios.post<RegisterResponse>(`${AUTH_BASE_URL}/users/add`, {
-    username: payload.username,
-    email: payload.email,
-    password: payload.password,
-  });
-  return data;
+// Si llegan varios 401 a la vez, todos esperan el MISMO refresh
+// en lugar de pedir varios tokens nuevos en paralelo.
+let refreshPromise: Promise<string | null> | null = null;
+
+function runRefresh(): Promise<string | null> {
+  if (!refreshHandler) return Promise.resolve(null);
+  if (!refreshPromise) {
+    refreshPromise = refreshHandler().finally(() => {
+      refreshPromise = null;
+    });
+  }
+  return refreshPromise;
 }
 
-export async function refreshTokens(refreshToken: string): Promise<AuthTokens> {
-  const { data } = await axios.post<AuthTokens>(`${AUTH_BASE_URL}/auth/refresh`, {
-    refreshToken,
-    expiresInMins: TOKEN_EXPIRES_MINS,
-  });
-  return data;
-}
+// ─── REQUEST: inyectar el access token ─────────────────────
+authApi.interceptors.request.use(async (config) => {
+  const token = await getAccessToken();
+  if (token) {
+    config.headers.Authorization = `Bearer ${token}`;
+  }
+  return config;
+});
+
+// ─── RESPONSE: 401 → refresh → reintentar una vez ──────────
+// _retry marca la petición para no reintentarla en bucle.
+type RetryableConfig = InternalAxiosRequestConfig & { _retry?: boolean };
+
+authApi.interceptors.response.use(
+  (response) => response,
+  async (error: unknown) => {
+    if (!isAxiosError(error) || !error.config) {
+      return Promise.reject(error);
+    }
+
+    const originalRequest = error.config as RetryableConfig;
+
+    if (error.response?.status === 401 && !originalRequest._retry) {
+      originalRequest._retry = true;
+      if (__DEV__) console.log('[Auth] 401 → renovando access token…');
+
+      const newAccessToken = await runRefresh();
+      if (!newAccessToken) {
+        // No se pudo renovar: el store ya cerró sesión → se va al Login
+        if (__DEV__) console.log('[Auth] No se pudo renovar el token, sesión cerrada');
+        return Promise.reject(error);
+      }
+
+      originalRequest.headers.Authorization = `Bearer ${newAccessToken}`;
+      if (__DEV__) console.log('[Auth] Token renovado, reintentando', originalRequest.url);
+      return authApi(originalRequest);
+    }
+
+    if (__DEV__) {
+      console.error('[Auth API Error]', error.response?.status ?? 'sin respuesta', originalRequest.url);
+    }
+    return Promise.reject(error);
+  },
+);
