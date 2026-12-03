@@ -27,3 +27,56 @@ export interface InstrumentsWithSource {
   items: Instrument[];
   source: DataSource;
 }
+
+// ─── Autenticación (semana 8) ─────────────────────────────
+
+/** Tokens que entrega dummyjson al hacer login o refresh */
+export interface AuthTokens {
+  accessToken: string;
+  refreshToken: string;
+}
+
+/** Usuario autenticado que se guarda en el store */
+export interface AuthUser {
+  id: number;
+  username: string;
+  email: string;
+  firstName: string;
+  lastName: string;
+  image?: string;
+}
+
+/** Respuesta de POST /auth/login: tokens + datos del usuario */
+export interface LoginResponse extends AuthTokens, AuthUser {}
+
+/** Respuesta de GET /auth/me: el perfil trae más datos */
+export interface MeResponse extends AuthUser {
+  age: number;
+  phone: string;
+}
+
+/** Respuesta de POST /users/add (registro de prueba, no devuelve tokens) */
+export interface RegisterResponse {
+  id: number;
+  username: string;
+  email: string;
+}
+
+/** Payload decodificado del JWT */
+export interface JwtPayload {
+  id: number;
+  username: string;
+  iat: number;
+  exp: number;
+}
+
+export interface LoginCredentials {
+  username: string;
+  password: string;
+}
+
+export interface RegisterData {
+  username: string;
+  email: string;
+  password: string;
+}
