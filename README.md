@@ -1,14 +1,16 @@
-# 🎸 Casa Musical — Semana 07
+# 🎸 Casa Musical — Semana 08
 
-App móvil hecha con **React Native + Expo + TypeScript** que muestra el catálogo de una tienda de instrumentos musicales. En esta semana se agrega una **capa de persistencia local** con tres almacenes, cada uno para lo que mejor hace: **MMKV** para las preferencias del usuario, **AsyncStorage** para la caché offline del catálogo y **Expo SecureStore** para un dato sensible cifrado.
+App móvil hecha con **React Native + Expo + TypeScript** que muestra el catálogo de una tienda de instrumentos musicales. En esta semana se agrega **autenticación completa con JWT**: login y registro con formularios validados, tokens guardados de forma cifrada en **SecureStore**, un **store de Zustand** para la sesión, **navegación condicional** entre la zona pública y la app, y un **interceptor de Axios** que renueva el token automáticamente cuando expira.
 
-> Rama: `week-7` · Bootcamp de React Native · Semana 07: Persistencia Local
+> Rama: `week-8` · Bootcamp de React Native · Semana 08: Autenticación Completa
 
 ---
 
 ## 🧩 Dominio
 
-**Tienda de instrumentos musicales.** Cada elemento del catálogo es un instrumento con estos campos:
+**Tienda de instrumentos musicales.** El usuario es un **cliente de Casa Musical**: inicia sesión para ver el catálogo, marcar favoritos y consultar su perfil de cliente.
+
+Cada elemento del catálogo es un instrumento con estos campos:
 
 | Campo | Tipo | Descripción |
 |-------|------|-------------|
@@ -20,68 +22,109 @@ App móvil hecha con **React Native + Expo + TypeScript** que muestra el catálo
 | `category` | `'cuerda' \| 'viento' \| 'percusión' \| 'teclado'` | Categoría |
 | `inStock` | `boolean` | Disponibilidad |
 
+| Pantalla | Adaptación al dominio |
+|----------|-----------------------|
+| **Catálogo** (Home) | Lista de instrumentos de la tienda con TanStack Query (MockAPI) |
+| **Perfil** | Datos del cliente (`/auth/me`), **nivel de cliente** ("Músico Plata") y **cantidad de instrumentos favoritos** |
+
+---
+
+## 🔐 Autenticación
+
+### Flujo general
+
+```
+Login (usuario + contraseña)
+└── POST https://dummyjson.com/auth/login
+    └── { accessToken, refreshToken, id, username, email, ... }
+        ├── tokens → SecureStore (cifrados)
+        └── user + isAuthenticated → authStore (persistido en AsyncStorage)
+            └── RootNavigator cambia a las tabs de la app
+
+Petición protegida (GET /auth/me) con Authorization: Bearer <accessToken>
+└── si responde 401 → POST /auth/refresh con el refreshToken
+    ├── OK    → guarda los tokens nuevos y reintenta la petición
+    └── falla → logout → vuelve al Login
+```
+
+### API de autenticación (dummyjson)
+
+| Método | Endpoint | Uso en la app |
+|--------|----------|---------------|
+| `POST` | `/auth/login` | Login → tokens + datos del usuario (`authService.login`) |
+| `POST` | `/auth/refresh` | Renueva el access token (`authService.refreshTokens`) |
+| `GET` | `/auth/me` | Perfil del usuario autenticado, ruta protegida (`profileService.getProfile`) |
+| `POST` | `/users/add` | Registro de prueba (`authService.register`) |
+
+**Credenciales de prueba:** `emilys` / `emilyspass`
+
+> **Sobre el registro:** dummyjson **simula** la creación del usuario pero no lo guarda. Por eso, tras registrarse, la app vuelve al Login con el aviso "Cuenta creada (demo)" y se entra con el usuario de prueba.
+
+### Qué se guarda dónde
+
+| Dato | Dónde | Por qué |
+|------|-------|---------|
+| `accessToken` y `refreshToken` | **SecureStore** (`tokenService`) | Son sensibles: se cifran con el Keystore (Android) o el Keychain (iOS) |
+| `user` e `isAuthenticated` | **Zustand + persist** (AsyncStorage, con `partialize`) | No son secretos; permiten no pedir login cada vez que se abre la app |
+| `isLoading`, `error`, `hasHydrated` | Solo memoria (Zustand) | Estado de UI, no tiene sentido persistirlo |
+
+Los tokens **nunca** se guardan en AsyncStorage ni en MMKV.
+
+### `useAuthStore` (`src/stores/authStore.ts`)
+
+| Acción | Qué hace |
+|--------|----------|
+| `login(credentials)` | Llama a `/auth/login`, guarda los tokens en SecureStore y marca la sesión como activa |
+| `register(data)` | Llama a `/users/add` y devuelve el usuario creado (no inicia sesión) |
+| `logout()` | Borra los tokens de SecureStore y limpia el estado |
+| `refreshTokens()` | Lee el refresh token, pide uno nuevo y lo guarda; si falla, hace `logout()`. Devuelve el nuevo access token o `null` |
+| `clearError()` | Limpia el mensaje de error |
+
+- **`partialize`:** solo se persisten `user` e `isAuthenticated`.
+- **`hasHydrated`:** persist lee AsyncStorage de forma asíncrona; mientras termina, la app muestra un spinner en vez del Login, para que no "parpadee" la pantalla de login a un usuario que ya tiene sesión.
+- **Revisión al arrancar:** si AsyncStorage dice que hay sesión pero en SecureStore ya no hay refresh token, se cierra sesión para no quedar en un estado inconsistente.
+
+### Interceptor 401 (`src/services/authApi.ts`)
+
+- **Instancia separada:** `authApi` habla con dummyjson; el catálogo sigue usando `api.ts` (MockAPI), que no lleva token.
+- **Request:** agrega `Authorization: Bearer <accessToken>` leyendo el token de SecureStore.
+- **Response:** ante un `401`, pide un token nuevo y **reintenta la petición una sola vez** (marca `_retry` para no entrar en bucle).
+- **Un solo refresh a la vez:** si llegan varios 401 juntos, todos esperan la misma renovación.
+- **Sin imports circulares:** `authApi` no importa el store; expone `setRefreshHandler()` y el store registra ahí su acción `refreshTokens`.
+- **El refresh no pasa por `authApi`:** `authService` usa `axios` directo para login, registro y refresh, así un 401 en el refresh no dispara otro refresh.
+
+---
+
+## 📝 Formularios (React Hook Form + Zod)
+
+Login y Registro reutilizan el componente `FormField` de la semana 6 y se validan con `zodResolver` (`src/schemas/authSchema.ts`), con mensajes en español bajo cada campo.
+
+| Formulario | Campos | Reglas |
+|------------|--------|--------|
+| **Login** | `username`, `password` | Obligatorios (las credenciales las valida el servidor) |
+| **Registro** | `username`, `email`, `password`, `confirmPassword` | Usuario de 3–30 caracteres (letras, números, `.` y `_`), correo válido (se limpia con `trim` y minúsculas antes de validar), contraseña de mínimo 6 y confirmación igual a la contraseña (`refine`) |
+
+- El botón muestra un spinner y los campos se bloquean mientras se envía (`isSubmitting`).
+- Si el login falla, aparece "Usuario o contraseña incorrectos." y los campos se conservan.
+- Crear y Editar instrumento siguen igual que en la semana 6.
+
 ---
 
 ## 💾 Persistencia local
 
-| Almacén | Qué guarda en esta app | Por qué este almacén |
-|---------|------------------------|----------------------|
-| **MMKV** | Preferencias: orden del catálogo, modo compacto e ítems por página | Valores pequeños y frecuentes; lectura y escritura **sincrónicas**, sin `await` |
-| **AsyncStorage** | Caché de la lista de instrumentos | Datos más grandes (una lista serializada) que deben sobrevivir sin red |
-| **SecureStore** | PIN de caja de la tienda | Dato sensible: se cifra con el Keystore (Android) o el Keychain (iOS) |
+*(Sin cambios respecto a la semana 7.)*
 
-Los favoritos (semana 4) siguen persistidos con Zustand + AsyncStorage; esta semana no se tocan.
-
-### 1. Preferencias con MMKV
-
-```
-src/
-├── storage/mmkv.ts            ← Instancia global: createMMKV({ id: 'casa-musical-storage' })
-└── hooks/usePreferences.ts    ← useMMKVString / useMMKVBoolean / useMMKVNumber
-```
-
-| Preferencia | Clave MMKV | Valores | Valor por defecto | Efecto en la app |
-|-------------|------------|---------|-------------------|------------------|
-| `sortOrder` | `pref_sortOrder` | `'asc'` · `'desc'` | `'asc'` | Ordena el catálogo por nombre (A→Z / Z→A) |
-| `compactMode` | `pref_compactMode` | `true` · `false` | `false` | La tarjeta oculta la marca |
-| `itemsPerPage` | `pref_itemsPerPage` | `5` · `10` · `20` | `10` | Se guarda y se edita en Ajustes |
-
-- **Una sola instancia:** `storage` se crea a nivel de módulo y todos los hooks la importan.
-- **Hooks reactivos:** al cambiar una preferencia en Ajustes, el Catálogo se vuelve a renderizar solo; no hay botón "Guardar".
-- **Claves como constantes:** `PREF_KEYS` evita strings sueltos y errores de tipeo.
-- **Valores por defecto:** MMKV devuelve `undefined` la primera vez, así que `usePreferences` entrega siempre un valor válido.
-- **react-native-mmkv 4.x:** la instancia se crea con `createMMKV(...)` (en la 3.x era `new MMKV(...)`) y usa `react-native-nitro-modules`.
-
-### 2. Caché offline con AsyncStorage
-
-La lógica vive en `useInstruments` (`src/hooks/useInstruments.ts`):
-
-```
-fetchInstrumentsWithCache()
-├── Con red  → GET /instruments → guarda la lista en '@instruments_cache' → { items, source: 'network' }
-└── Sin red  → lee '@instruments_cache'                                   → { items, source: 'cache' }
-                └── si tampoco hay caché → propaga el error (pantalla de error con Reintentar)
-```
-
-- **`source`:** el hook devuelve los instrumentos junto con su origen (`'network'` o `'cache'`), definido en `InstrumentsWithSource` (`src/types/index.ts`).
-- **Banner offline:** cuando `source === 'cache'`, el Catálogo muestra "⚠️ Mostrando datos sin red".
-- **Sin cambios para el resto:** `useInstrument` (detalle) y `FavoritesScreen` leen `data.items`; las mutaciones siguen invalidando `['instruments']`.
-
-### 3. Dato sensible con SecureStore
-
-En **Ajustes → Seguridad** se guarda un **PIN de caja** de demostración con la clave `sec_cashier_pin`.
-
-- **Guardar:** `SecureStore.setItemAsync`.
-- **Leer:** `SecureStore.getItemAsync`; solo confirma que existe (`PIN leído correctamente (4 dígitos)`).
-- **Eliminar:** `SecureStore.deleteItemAsync`.
-- **Nunca en pantalla:** el valor del PIN no se muestra ni se registra en logs; la interfaz solo muestra mensajes de confirmación.
-- **Al abrir Ajustes:** se consulta si ya hay un PIN guardado para mostrar el estado correcto.
+| Almacén | Qué guarda |
+|---------|------------|
+| **MMKV** | Preferencias: orden del catálogo, modo compacto e ítems por página |
+| **AsyncStorage** | Caché offline del catálogo, favoritos y la sesión (`user`, `isAuthenticated`) |
+| **SecureStore** | Tokens de autenticación y PIN de caja |
 
 ---
 
-## 🌐 API
+## 🌐 API del catálogo
 
-El catálogo vive en un recurso `instruments` creado en **[MockAPI](https://mockapi.io/)**, con los mismos 12 instrumentos que tenía la app (`scripts/instruments.seed.json`).
+El catálogo vive en un recurso `instruments` creado en **[MockAPI](https://mockapi.io/)**.
 
 | Método | Endpoint | Uso en la app |
 |--------|----------|---------------|
@@ -92,60 +135,53 @@ El catálogo vive en un recurso `instruments` creado en **[MockAPI](https://mock
 
 ### Configuración
 
-1. Copia `.env.example` como `.env.local` y pega la URL base de tu proyecto en MockAPI:
+Copia `.env.example` como `.env.local` y pega la URL base de tu proyecto en MockAPI:
 
-   ```bash
-   EXPO_PUBLIC_API_URL=https://<id-del-proyecto>.mockapi.io
-   ```
+```bash
+EXPO_PUBLIC_API_URL=https://<id-del-proyecto>.mockapi.io
+```
 
-   `.env.local` está en `.gitignore`: la URL no se sube al repositorio.
-
-2. Carga los 12 instrumentos iniciales (solo la primera vez, necesita Node 18+):
-
-   ```bash
-   node scripts/seed.mjs
-   ```
+`.env.local` está en `.gitignore`: la URL no se sube al repositorio. La API de autenticación (dummyjson) no necesita configuración.
 
 ---
 
-## 📝 Formularios (React Hook Form + Zod)
-
-Crear y editar un instrumento comparten los mismos campos (`InstrumentFormFields`), el mismo schema (`src/schemas/instrumentSchema.ts`) y el componente `FormField`. La validación se hace con `zodResolver`, con mensajes en español bajo cada campo, y el formulario de edición se rellena con `reset()` al llegar los datos del servidor. *(Sin cambios en esta semana.)*
-
----
-
-## 🔌 Red y caché (Axios + TanStack Query)
-
-- **Capas separadas:** `instrumentsService.ts` habla con la API, `useInstruments.ts` envuelve `useQuery`/`useMutation` y las pantallas solo renderizan.
-- **`queryKey` centralizada:** `INSTRUMENTS_QUERY_KEY = ['instruments']`; el detalle usa `['instruments', id]`, así que invalidar la lista también refresca los detalles.
-- **`QueryClientProvider` en la raíz** (`App.tsx`), con `staleTime` de 2 minutos y 1 reintento.
-- **Errores legibles:** `getErrorMessage` traduce los errores de Axios a mensajes para el usuario.
-
-### Estado del servidor vs estado de UI vs persistencia
+## 🔌 Estado del servidor vs estado de UI vs persistencia
 
 | Tipo de dato | Dónde vive |
 |--------------|------------|
 | Instrumentos (datos de la API) | **TanStack Query** + copia en **AsyncStorage** (caché offline) |
+| Perfil del usuario (`/auth/me`) | **TanStack Query** (`useProfile`, key `['profile', userId]`) |
+| Sesión (`user`, `isAuthenticated`) | **Zustand** (`authStore`, persistido con AsyncStorage) |
+| Tokens | **SecureStore** |
 | Ids de favoritos | **Zustand** (`favoritesStore`, persistido con AsyncStorage) |
 | Preferencias del usuario | **MMKV** (`usePreferences`) |
-| PIN de caja | **SecureStore** |
 | Valores y errores de los formularios | **React Hook Form** |
+
+Al cerrar sesión se borra la caché del perfil (`removeQueries({ queryKey: ['profile'] })`) para que el siguiente usuario no vea datos del anterior.
 
 ---
 
 ## 🧭 Arquitectura de navegación
 
 ```
-NavigationContainer
-└── Tab Navigator (RootNavigator)   ← badge con el conteo de favoritos
-    ├── Catálogo → HomeStack (Stack Navigator)
-    │   ├── HomeList    → HomeScreen (header, búsqueda, lista y banner offline)
-    │   ├── HomeDetail  → DetailScreen ({ id, name })
-    │   ├── HomeCreate  → CreateScreen (formulario)
-    │   └── HomeEdit    → EditScreen ({ id, name })
-    ├── Favoritos → FavoritesScreen
-    └── Ajustes → SettingsScreen (preferencias MMKV + PIN en SecureStore)
+NavigationContainer (App.tsx)
+└── RootNavigator
+    ├── hasHydrated = false      → spinner (cargando sesión)
+    ├── isAuthenticated = false  → AuthNavigator (Stack)
+    │   ├── Login     → LoginScreen
+    │   └── Register  → RegisterScreen
+    └── isAuthenticated = true   → AppNavigator (Tabs)  ← botón de logout en el header
+        ├── Catálogo → HomeStack (Stack)
+        │   ├── HomeList    → HomeScreen
+        │   ├── HomeDetail  → DetailScreen ({ id, name })
+        │   ├── HomeCreate  → CreateScreen
+        │   └── HomeEdit    → EditScreen ({ id, name })
+        ├── Favoritos → FavoritesScreen  ← badge con el conteo
+        ├── Perfil    → ProfileScreen
+        └── Ajustes   → SettingsScreen
 ```
+
+No hay `navigate` después del login ni del logout: al cambiar `isAuthenticated` en el store, `RootNavigator` muestra el navegador correspondiente. Tras registrarse se usa `popTo('Login', { registeredUsername })` (React Navigation 7) para volver al Login con el aviso.
 
 ---
 
@@ -154,48 +190,68 @@ NavigationContainer
 <table>
   <tr>
     <td align="center">
-      <img src="assets/week-7-ajustes.jpg" width="200" alt="Pantalla de ajustes" />
-      <br /><sub><b>Ajustes</b></sub>
+      <img src="assets/week-8-login.jpg" width="200" alt="Pantalla de inicio de sesión" />
+      <br /><sub><b>Login</b></sub>
     </td>
     <td align="center">
-      <img src="assets/week-7-compacto.jpg" width="200" alt="Catálogo en modo compacto" />
-      <br /><sub><b>Modo compacto</b></sub>
+      <img src="assets/week-8-registro.jpg" width="200" alt="Pantalla de registro con validaciones" />
+      <br /><sub><b>Registro</b></sub>
     </td>
     <td align="center">
-      <img src="assets/week-7-offline.jpg" width="200" alt="Catálogo con banner sin red" />
-      <br /><sub><b>Sin red (caché)</b></sub>
+      <img src="assets/week-8-perfil.jpg" width="200" alt="Pantalla de perfil del cliente" />
+      <br /><sub><b>Perfil</b></sub>
     </td>
   </tr>
 </table>
 
-- **Catálogo (`HomeScreen`):** header fijo con botón **+**, búsqueda y lista. Aplica el orden y el modo compacto guardados en MMKV, y muestra el banner "⚠️ Mostrando datos sin red" cuando los datos vienen de la caché. Conserva spinner de carga, error con **Reintentar**, estado vacío y **pull-to-refresh**.
-- **Ajustes (`SettingsScreen`):** switch de modo compacto, selector de orden (A→Z / Z→A) y de ítems por página, todos con guardado inmediato. La sección **Seguridad** permite guardar, leer y eliminar el PIN de caja sin mostrarlo.
-- **Detalle, Crear, Editar y Favoritos:** igual que en la semana 6.
+- **Login (`LoginScreen`):** usuario y contraseña con validación inline, error del servidor bajo el formulario, pista con el usuario de prueba, enlace a "Crear cuenta" y aviso verde cuando se viene del registro.
+- **Registro (`RegisterScreen`):** usuario, correo, contraseña y confirmación con validación inline; al terminar vuelve al Login.
+- **Perfil (`ProfileScreen`):** foto, nombre completo, usuario, correo, teléfono y edad desde `/auth/me`; nivel de cliente y cantidad de favoritos; hora de vencimiento del access token (decodificado con `jwt-decode`); pull-to-refresh, estados de carga y error con **Reintentar**, y botón **Cerrar sesión**.
+- **Catálogo, Detalle, Crear, Editar, Favoritos y Ajustes:** igual que en la semana 7.
 
 ---
 
 ## ✅ Requisitos implementados
 
-- `usePreferences` con 3 preferencias (`sortOrder`, `compactMode`, `itemsPerPage`) usando `useMMKVString`, `useMMKVBoolean` y `useMMKVNumber`; persisten sin `async/await` y sin reiniciar la app.
-- Caché offline en `useInstruments`: guarda la lista cuando la red responde y la carga desde AsyncStorage cuando la llamada falla.
-- Banner "⚠️ Mostrando datos sin red" en el Catálogo cuando se usa la caché.
-- `SettingsScreen` con las tres preferencias en vivo (sin botón "Guardar") y sección "Seguridad" para guardar, leer y eliminar un dato sensible con SecureStore.
-- El dato sensible nunca aparece en texto plano en pantalla (solo confirmaciones).
-- El Catálogo aplica `sortOrder` y `compactMode`.
-- TypeScript sin errores de compilación (`pnpm typecheck`).
+**Autenticación base**
+1. `LoginScreen` con `username` y `password`, validación Zod y llamada al store.
+2. `RegisterScreen` con `username`, `email`, `password` y confirmación de contraseña.
+3. `useAuthStore` con `login()`, `logout()` y `refreshTokens()` (además de `register()` y `clearError()`).
+4. Access y refresh token en **SecureStore**; nunca en AsyncStorage ni MMKV.
+5. Navegación condicional: `AuthNavigator` si `isAuthenticated === false`, `AppNavigator` si es `true`.
+6. `ProfileScreen` con nombre, email y datos del dominio.
+
+**Adaptación al dominio**
+7. Catálogo de instrumentos con TanStack Query.
+8. Perfil con nivel de cliente y cantidad de instrumentos favoritos.
+
+**Opcionales**
+9. Interceptor de Axios que detecta el 401, renueva el token y reintenta la petición.
+10. Logout accesible desde el header de las pestañas y desde el Perfil.
+
+TypeScript sin errores de compilación (`pnpm typecheck`).
+
+---
+
+## 🧪 Cómo probar el refresh automático
+
+1. En `src/services/authService.ts` cambia temporalmente `TOKEN_EXPIRES_MINS` a `1`.
+2. Inicia sesión: el Perfil muestra que el token vence en 1 minuto.
+3. Espera más de 1 minuto y jala el Perfil hacia abajo.
+4. En la consola de Metro aparece `[Auth] 401 → renovando access token…` y luego `[Auth] Token renovado, reintentando /auth/me`; el perfil carga y la hora de vencimiento cambia.
+5. Devuelve `TOKEN_EXPIRES_MINS` a `30`.
 
 ---
 
 ## 🎨 Decisiones de diseño
 
-- **Cada dato en su almacén:** lo pequeño y frecuente va a MMKV, la lista a AsyncStorage y lo sensible a SecureStore. Nunca se guardan tokens ni PIN en AsyncStorage o MMKV porque no están cifrados.
-- **Instancia única de MMKV:** evita varias instancias apuntando a archivos distintos y mantiene las claves en un solo lugar.
-- **`source` junto a los datos:** en vez de adivinar si hubo red con `isError`, la query dice de dónde vienen los datos y la interfaz decide qué mostrar.
-- **Caché solo como respaldo:** primero se intenta la red; la caché se lee únicamente cuando falla, para no mostrar datos viejos si hay conexión.
-- **Cambios mínimos al integrar la caché:** `useInstrument` y `FavoritesScreen` se adaptaron a `data.items`; el resto de la app no cambió.
-- **`itemsPerPage`:** se persiste y se edita en Ajustes, pero la lista no lo aplica; el enunciado del proyecto solo exige que el Catálogo aplique `sortOrder` y `compactMode`.
-- **PIN de demostración:** el valor es una constante de prueba; el objetivo es mostrar el ciclo guardar/leer/eliminar cifrado, no gestionar credenciales reales.
-- **Servicio + hook + pantalla** y **un solo formulario para Crear y Editar**: se mantienen de semanas anteriores.
+- **Dos instancias de Axios:** `api.ts` para el catálogo (MockAPI) y `authApi.ts` para las rutas protegidas de dummyjson. Son APIs distintas y el catálogo no necesita token.
+- **La lógica de refresh vive en el store:** el interceptor solo llama al `refreshHandler` registrado; así no hay imports circulares entre store, servicios e instancia.
+- **Registro honesto:** como dummyjson no guarda usuarios, el registro no inventa tokens falsos (que harían fallar `/auth/me`); confirma la creación y devuelve al Login.
+- **`hasHydrated` y revisión al arrancar:** evitan el parpadeo del Login y las sesiones "fantasma" sin tokens.
+- **Contraseña del login sin reglas de formato:** las reglas aplican al crear la cuenta; en el login, el servidor es quien valida.
+- **Nivel de cliente fijo:** "Músico Plata" es un dato de dominio de demostración; la cantidad de favoritos sí sale del `favoritesStore`.
+- **Lo de semanas anteriores se mantiene:** servicio + hook + pantalla, un solo formulario para Crear y Editar, y cada dato local en su almacén.
 
 ---
 
@@ -206,31 +262,43 @@ src/
 ├── components/
 │   ├── FormField.tsx              ← Controller + TextInput + error (genérico)
 │   ├── InstrumentFormFields.tsx   ← Campos compartidos de Crear y Editar
-│   └── ItemCard.tsx               ← Tarjeta con corazón de favoritos y modo compacto
+│   ├── ItemCard.tsx               ← Tarjeta con corazón de favoritos y modo compacto
+│   └── LogoutButton.tsx           ← NUEVO: botón de logout del header
 ├── hooks/
 │   ├── useInstruments.ts          ← TanStack Query + caché offline con AsyncStorage
-│   └── usePreferences.ts          ← Preferencias persistidas con MMKV
+│   ├── usePreferences.ts          ← Preferencias persistidas con MMKV
+│   └── useProfile.ts              ← NUEVO: /auth/me + vencimiento del token
 ├── navigation/
-│   ├── RootNavigator.tsx          ← Tabs (Catálogo, Favoritos, Ajustes) + Stack anidado
+│   ├── RootNavigator.tsx          ← Decide entre Auth y App según la sesión
+│   ├── AuthNavigator.tsx          ← NUEVO: Stack de Login y Registro
+│   ├── AppNavigator.tsx           ← NUEVO: Tabs (Catálogo, Favoritos, Perfil, Ajustes)
 │   └── types.ts                   ← Tipos de los navegadores
-├── schemas/instrumentSchema.ts    ← Schema Zod y tipos del formulario
+├── schemas/
+│   ├── authSchema.ts              ← NUEVO: schemas Zod de Login y Registro
+│   └── instrumentSchema.ts        ← Schema Zod del instrumento
 ├── screens/
+│   ├── LoginScreen.tsx            ← NUEVO
+│   ├── RegisterScreen.tsx         ← NUEVO
+│   ├── ProfileScreen.tsx          ← NUEVO
 │   ├── CreateScreen.tsx
 │   ├── DetailScreen.tsx
 │   ├── EditScreen.tsx
 │   ├── FavoritesScreen.tsx
-│   ├── HomeScreen.tsx             ← Lista con orden, modo compacto y banner offline
-│   └── SettingsScreen.tsx         ← Preferencias MMKV + PIN en SecureStore
+│   ├── HomeScreen.tsx
+│   └── SettingsScreen.tsx
 ├── services/
-│   ├── api.ts                     ← Instancia de Axios y getErrorMessage
-│   └── instrumentsService.ts      ← Llamadas a la API
+│   ├── api.ts                     ← Axios del catálogo (MockAPI) y getErrorMessage
+│   ├── instrumentsService.ts      ← Llamadas del catálogo
+│   ├── authService.ts             ← NUEVO: login, registro y refresh (sin token)
+│   ├── authApi.ts                 ← NUEVO: Axios con Bearer + interceptor 401
+│   ├── profileService.ts          ← NUEVO: GET /auth/me
+│   └── tokenService.ts            ← NUEVO: wrapper de SecureStore para los tokens
 ├── storage/mmkv.ts                ← Instancia global de MMKV
-├── stores/favoritesStore.ts       ← Store Zustand con persist
+├── stores/
+│   ├── authStore.ts               ← NUEVO: sesión con Zustand + persist
+│   └── favoritesStore.ts          ← Favoritos con Zustand + persist
 ├── theme/index.ts                 ← COLORS, TYPOGRAPHY, SPACING, RADIUS
-└── types/index.ts                 ← Instrument, payloads e InstrumentsWithSource
-scripts/
-├── seed.mjs                       ← Sube los instrumentos iniciales a la API
-└── instruments.seed.json          ← Los 12 instrumentos
+└── types/index.ts                 ← Instrument, payloads y tipos de auth
 ```
 
 ---
@@ -240,8 +308,9 @@ scripts/
 Alineadas al **Expo SDK 57**. El archivo `.npmrc` tiene `save-exact=true` para que pnpm fije las versiones al instalar.
 
 - Expo ~57.0.32, React Native 0.86.3, React 19.2.3 y TypeScript 6.0.3
-- **react-native-mmkv** 4.3.2 y **react-native-nitro-modules** 0.36.1
+- **jwt-decode** 4.0.0 (nuevo esta semana)
 - **expo-secure-store** y **expo-dev-client** (versiones fijadas por `expo install`)
+- **react-native-mmkv** 4.3.2 y **react-native-nitro-modules** 0.36.1
 - `@react-native-async-storage/async-storage` 2.2.0
 - **React Hook Form** 7.81.0, **Zod** 4.4.3 y **@hookform/resolvers** 5.4.0
 - **Axios** 1.18.1 y **TanStack Query** 5.101.2
@@ -253,12 +322,11 @@ Alineadas al **Expo SDK 57**. El archivo `.npmrc` tiene `save-exact=true` para q
 
 ## 🚀 Cómo ejecutar
 
-> ⚠️ **MMKV no funciona en Expo Go.** Esta semana la app necesita un **dev build** (build nativo). Se requiere Android Studio con el SDK de Android 16 (API 36) y JDK 17, y un celular con depuración USB o un emulador.
+> ⚠️ **La app necesita un dev build** (MMKV no funciona en Expo Go). Se requiere Android Studio con el SDK de Android 16 (API 36) y JDK 17, y un celular con depuración USB o un emulador.
 
 ```bash
 pnpm install
 cp .env.example .env.local   # luego edita .env.local con la URL de tu API
-node scripts/seed.mjs        # solo la primera vez
 pnpm expo run:android        # primer build: compila e instala la app de desarrollo
 ```
 
@@ -269,6 +337,8 @@ Las siguientes veces no hace falta recompilar: abre la app instalada o corre
 ```bash
 pnpm start --dev-client
 ```
+
+Inicia sesión con `emilys` / `emilyspass`.
 
 Las carpetas `android/` e `ios/` que genera el build local están en `.gitignore`.
 
@@ -291,3 +361,4 @@ pnpm typecheck
 | `week-5` | Networking con Axios y TanStack Query v5 |
 | `week-6` | Formularios con React Hook Form y Zod (Crear y Editar) |
 | `week-7` | Persistencia local: MMKV, AsyncStorage y SecureStore |
+| `week-8` | Autenticación completa: JWT, SecureStore, auth store, interceptor 401 y navegación condicional |
