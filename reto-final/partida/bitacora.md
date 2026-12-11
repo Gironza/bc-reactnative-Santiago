@@ -36,6 +36,8 @@ En Casa Musical un instrumento nuevo quedaba fuera del catálogo porque la mutac
 
 ## Misión 6
 
+En Casa Musical el formulario enviaba campos vacíos porque useForm carecía de resolver. Se conectó Zod y se valida price como texto antes de convertirlo a número. La prueba asistida mostró mensajes inline sin POST al guardar vacío. Después se creó Ocarina de prueba Casa Musical, name Ocarina de arcilla, price 42000 y category cuerda. La API devolvió 201 y la lista mostró el instrumento sin recargar.
+
 > ¿Qué dejaba pasar el formulario? Escribe el registro que creaste.
 
 ## Misión 7

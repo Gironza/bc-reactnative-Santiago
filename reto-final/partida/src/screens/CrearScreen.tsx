@@ -15,11 +15,11 @@ export function CrearScreen({ navigation }: CrearScreenProps): React.JSX.Element
   const {
     control,
     handleSubmit,
-    getValues,
     reset,
     formState: { errors, isSubmitting },
   } = useForm<EntradaInstrumento, unknown, SalidaInstrumento>({
-    defaultValues: { nombre: '', name: '' },
+    resolver: zodResolver(esquemaInstrumento),
+    defaultValues: { nombre: '', name: '', price: '' },
   });
 
   const onSubmit = async (datos: SalidaInstrumento) => {
@@ -64,7 +64,7 @@ export function CrearScreen({ navigation }: CrearScreenProps): React.JSX.Element
           <TextInput
             style={styles.input}
             keyboardType="numeric"
-            value={value === undefined ? '' : String(value)}
+            value={value}
             onChangeText={onChange}
             onBlur={onBlur}
           />
