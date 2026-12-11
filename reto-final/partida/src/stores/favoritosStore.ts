@@ -17,8 +17,7 @@ export const useFavoritos = create<FavoritosState>()(
           if (state.ids.includes(id)) {
             return { ids: state.ids.filter((x) => x !== id) };
           }
-          state.ids.push(id);
-          return { ids: state.ids };
+          return { ids: [...state.ids, id] };
         }),
       limpiar: () => set({ ids: [] }),
     }),

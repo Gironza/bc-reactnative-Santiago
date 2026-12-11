@@ -24,6 +24,8 @@ La ficha de Casa Musical indicaba que route.params carecía de id. El modelo Ins
 
 ## Misión 4
 
+En Casa Musical la estrella quedaba igual al marcar un instrumento. El store agregaba el id con push conservando la referencia que observa Zustand. Con un arreglo nuevo, la prueba asistida cambió dos estrellas al instante y al quitar la primera conservó la segunda en Favoritos.
+
 > ¿Por qué la estrella no reaccionaba (o reaccionaba mal)? ¿Qué regla de Zustand se rompía?
 
 ## Misión 5
