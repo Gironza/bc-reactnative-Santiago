@@ -12,6 +12,8 @@ La ficha de Casa Musical reportó tarjetas aplastadas y una estrella sobre el av
 
 ## Misión 2
 
+En Casa Musical pueden repetirse los nombres de los instrumentos. La corrección manual usa el id como clave y mantiene la búsqueda controlada. En Expo Web una consulta sin coincidencias mostró «Sin resultados» y al borrarla volvieron diez tarjetas, sin avisos de claves duplicadas durante la prueba.
+
 > ¿Qué fallaba en la lista o el buscador y por qué importa la key?
 
 ## Misión 3
