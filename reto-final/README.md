@@ -127,3 +127,37 @@ node reto.mjs borrar       # borra partida/ (pide confirmación)
 | ← Anterior | → Siguiente |
 |-----------|-------------|
 | [← Semana 08 — Autenticación](../week-08-autenticacion/README.md) | [Semana 09 — Animaciones básicas →](../week-09-animaciones_basicas/README.md) |
+
+## Entrega de Santiago · Casa Musical
+
+La app de Expo Web usa la partida existente en `partida/`. Conserva esa carpeta local con su ficha y su estado. En Git se incluyen el código de la app, la bitácora y el informe sellado. La ficha con credenciales, el estado del juego y el ZIP local se conservan fuera de Git.
+
+Desde `reto-final/`, instala las dependencias fijadas si todavía no están instaladas.
+
+```powershell
+pnpm --dir partida install --frozen-lockfile
+```
+
+Inicia la API en una terminal.
+
+```powershell
+node reto.mjs api
+```
+
+En otra terminal, desde `reto-final/`, inicia Expo Web.
+
+```powershell
+pnpm --dir partida web
+```
+
+Abre `http://localhost:8081` e inicia sesión con la ficha local `partida/FICHA.md`. La API de Casa Musical escucha en el puerto 4307.
+
+Comprueba la aplicación y el sello desde `reto-final/`.
+
+```powershell
+pnpm --dir partida type-check
+node reto.mjs verificar
+node reto.mjs sello informe-casa-musical.md
+```
+
+Entrega `informe-casa-musical.md` tal como lo generó el reto. La [bitácora](partida/bitacora.md) detalla las causas y las pruebas observadas en el navegador. El informe contiene la puntuación, las variantes y los tiempos de la partida.

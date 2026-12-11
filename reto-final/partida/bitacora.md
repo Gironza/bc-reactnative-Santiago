@@ -12,7 +12,7 @@ La ficha de Casa Musical reportó tarjetas aplastadas y una estrella sobre el av
 
 ## Misión 2
 
-En Casa Musical pueden repetirse los nombres de los instrumentos. La corrección manual usa el id como clave y mantiene la búsqueda controlada. En Expo Web una consulta sin coincidencias mostró «Sin resultados» y al borrarla volvieron diez tarjetas, sin avisos de claves duplicadas durante la prueba.
+En Casa Musical pueden repetirse los nombres de los instrumentos. La corrección manual usa el id como clave y mantiene la búsqueda controlada. En Expo Web una consulta sin coincidencias mostró «Sin resultados» y al borrarla volvieron a mostrarse las tarjetas, sin avisos de claves duplicadas durante la prueba.
 
 > ¿Qué fallaba en la lista o el buscador y por qué importa la key?
 
@@ -30,7 +30,7 @@ En Casa Musical la estrella quedaba igual al marcar un instrumento. El store agr
 
 ## Misión 5
 
-En Casa Musical un instrumento nuevo quedaba fuera del catálogo porque la mutación terminaba sin invalidar la consulta de la lista. Se invalida solo esa clave. La prueba asistida abrió dos detalles con rutas distintas y comprobó que el botón Reintentar recuperó la lista después de un fallo de conexión inducido en el navegador.
+En Casa Musical un instrumento nuevo quedaba fuera del catálogo porque la mutación terminaba sin invalidar la consulta de la lista. Se invalida solo esa clave. La prueba asistida abrió dos detalles con rutas distintas y comprobó que el botón Reintentar recuperó la lista después de un fallo de conexión inducido en el navegador. La prueba de creación de la misión 6 también registró un GET de lista después del POST 201 y mostró el instrumento nuevo sin recargar.
 
 > ¿Qué hacía mal TanStack Query y cómo lo comprobaste?
 
