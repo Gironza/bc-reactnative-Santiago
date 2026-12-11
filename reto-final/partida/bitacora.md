@@ -48,6 +48,8 @@ En Casa Musical el arranque borraba los ids de los instrumentos favoritos. Se qu
 
 ## Misión 8
 
+En Casa Musical Axios enviaba el token sin Bearer y el interceptor volvía a escribirlo así al reintentar. Se corrigió el formato y se mantuvo la protección de un reintento. Tras expirar el token, la prueba asistida observó un detalle con 401, renovación con 200 y un reintento con 200 en la misma sesión.
+
 > Describe el flujo 401 → refresh → reintento tal como lo viste en tu API.
 
 ## Misión 9
