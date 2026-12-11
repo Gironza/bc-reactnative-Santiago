@@ -42,6 +42,8 @@ En Casa Musical el formulario enviaba campos vacíos porque useForm carecía de 
 
 ## Misión 7
 
+En Casa Musical el arranque borraba los ids de los instrumentos favoritos. Se quitó ese efecto y se conservó el middleware persist con AsyncStorage, la clave fija y partialize para guardar solo ids. La prueba asistida marcó dos instrumentos, recargó Expo Web y encontró ambos en Favoritos.
+
 > ¿Por qué se perdían los favoritos al recargar?
 
 ## Misión 8
