@@ -30,6 +30,8 @@ En Casa Musical la estrella quedaba igual al marcar un instrumento. El store agr
 
 ## Misión 5
 
+En Casa Musical un instrumento nuevo quedaba fuera del catálogo porque la mutación terminaba sin invalidar la consulta de la lista. Se invalida solo esa clave. La prueba asistida abrió dos detalles con rutas distintas y comprobó que el botón Reintentar recuperó la lista después de un fallo de conexión inducido en el navegador.
+
 > ¿Qué hacía mal TanStack Query y cómo lo comprobaste?
 
 ## Misión 6

@@ -25,6 +25,6 @@ export function useCrear() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (nuevo: NuevoInstrumento) => (await api.post<Instrumento>('/instrumentos', nuevo)).data,
-    onSuccess: () => {},
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: claves.todos, exact: true }),
   });
 }
