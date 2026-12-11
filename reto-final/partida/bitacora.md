@@ -6,6 +6,8 @@
 
 ## Misión 1
 
+La ficha de Casa Musical reportó tarjetas aplastadas y una estrella sobre el avatar. La corrección manual devolvió el espacio flexible al contenido. La prueba asistida en Expo Web comprobó fila horizontal, inicial centrada en ambos ejes y estrella a la derecha.
+
 > ¿Qué propiedad de Flexbox estaba mal y cómo se veía la tarjeta antes y después?
 
 ## Misión 2
