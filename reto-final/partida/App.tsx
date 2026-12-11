@@ -2,10 +2,10 @@ import React from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { RootNavigator } from './src/navigation/RootNavigator';
 
-// El dev anterior apagó los reintentos "porque molestaban en desarrollo".
+// Los errores transitorios de consulta se reintentan con la espera incremental de TanStack Query.
 const queryClient = new QueryClient({
   defaultOptions: {
-    queries: { staleTime: 1000 * 30, retry: false },
+    queries: { staleTime: 1000 * 30, retry: 3 },
   },
 });
 

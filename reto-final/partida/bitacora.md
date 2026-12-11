@@ -54,4 +54,6 @@ En Casa Musical Axios enviaba el token sin Bearer y el interceptor volvía a esc
 
 ## Misión 9
 
+En Casa Musical los errores 500 podían interrumpir el catálogo porque QueryClient tenía retry desactivado. Se habilitaron tres reintentos de consulta. Con el jefe activo, la prueba asistida recorrió catálogo, detalles y Favoritos. El navegador registró 15 consultas de instrumentos exitosas, cuatro renovaciones y siete recuperaciones automáticas de errores 500. La recuperación más rápida tomó 1615 ms y la más lenta observada, 3390 ms.
+
 > Jefe final: ¿qué hiciste para que tu app resistiera la API hostil?
