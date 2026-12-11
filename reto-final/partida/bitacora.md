@@ -18,6 +18,8 @@ En Casa Musical pueden repetirse los nombres de los instrumentos. La corrección
 
 ## Misión 3
 
+La ficha de Casa Musical indicaba que route.params carecía de id. El modelo Instrumento usa un id numérico y el contrato manual de Detalle recibe ese mismo tipo. TypeScript pasó, el primer instrumento abrió su detalle y la pestaña Panel mostró el marcador durante la prueba asistida.
+
 > ¿Qué error de navegación encontraste y cómo lo detectaste?
 
 ## Misión 4
